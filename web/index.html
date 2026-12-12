@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dream Consolidation — awake, dream, wake smarter?</title>
+<meta name="description" content="In-browser simulation, toy tasks: an agent learns while awake, dreams (replay, consolidate, prune, rehearse), then wakes and is re-tested.">
+<style>
+  :root{
+    --bg:#f4f1ea; --surface:#fffdf8; --ink:#1d2430; --muted:#5b6472;
+    --line:#ddd5c6; --accent:#5b4b8a; --accent-ink:#ffffff;
+    --good:#1e6b4a; --warn:#8a5a12; --bad:#9c2b2b; --chip:#ece7db;
+    --focus:#b3541e; --radius:10px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#171a21; --surface:#20242e; --ink:#ece9e0; --muted:#a7adb9;
+      --line:#363c49; --accent:#b3a6e0; --accent-ink:#1d2430;
+      --good:#7fc9a4; --warn:#e0b36a; --bad:#e89a9a; --chip:#2b303c; --focus:#f0a35e; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+  main{max-width:980px;margin:0 auto;padding:24px 18px 56px}
+  h1{font-size:1.9rem;line-height:1.15;margin:8px 0 6px}
+  h2{font-size:1.05rem;margin:0 0 10px}
+  p{margin:6px 0}
+  .honest{display:inline-block;border:1px solid var(--line);border-radius:999px;
+    padding:3px 12px;font-size:.85rem;color:var(--muted);background:var(--surface)}
+  .lede{color:var(--muted);max-width:68ch}
+  #loading{position:fixed;inset:0;background:var(--bg);display:flex;
+    flex-direction:column;gap:12px;align-items:center;justify-content:center;z-index:10}
+  #loading[hidden]{display:none}
+  .spinner{width:34px;height:34px;border-radius:50%;border:4px solid var(--line);
+    border-top-color:var(--accent);animation:spin .9s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;
+    background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+    padding:14px;margin:18px 0}
+  button{font:inherit;font-weight:600;border-radius:8px;border:1px solid var(--line);
+    background:var(--surface);color:var(--ink);padding:9px 16px;cursor:pointer}
+  button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button:focus-visible,input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  .toggle{display:flex;gap:8px;align-items:center;font-weight:600;cursor:pointer}
+  .toggle input{width:20px;height:20px;accent-color:var(--accent)}
+  .hint{font-size:.85rem;color:var(--muted);width:100%}
+  kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;
+    padding:0 5px;font-family:inherit;background:var(--chip)}
+  #status{font-weight:700;font-size:1.05rem;margin:14px 0 2px}
+  #phase-detail{color:var(--muted);margin:0 0 14px;min-height:1.5em}
+  .counters{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:0 0 18px}
+  .counter{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px}
+  .counter .num{font-size:1.6rem;font-weight:700;font-variant-numeric:tabular-nums;display:block}
+  .counter .lab{font-size:.82rem;color:var(--muted)}
+  .panels{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media (max-width:720px){.panels{grid-template-columns:1fr}}
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
+  #context-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+  .ctx{border:1px solid var(--line);border-radius:8px;padding:9px;font-size:.9rem}
+  .ctx .name{font-weight:700;display:block}
+  .ctx .verdict{font-variant-numeric:tabular-nums}
+  .ctx.correct{border-color:var(--good)}
+  .ctx.wrong{border-color:var(--bad)}
+  .ctx.unknown{border-style:dashed}
+  #episode-strip{display:flex;flex-wrap:wrap;gap:4px;min-height:44px}
+  .ep{width:16px;height:16px;border-radius:4px;background:var(--chip);
+    border:1px solid var(--line);transition:transform .25s ease,background .25s ease,opacity .25s ease}
+  .ep.best{background:var(--good)}
+  .ep.protected{box-shadow:inset 0 0 0 2px var(--warn)}
+  .ep.replaying{transform:scale(1.55);background:var(--accent)}
+  .ep.pruning{opacity:.15;transform:scale(.5)}
+  .legend{font-size:.82rem;color:var(--muted);margin-top:8px}
+  #prototype-list{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:.9rem}
+  #prototype-list li{border:1px solid var(--line);border-radius:8px;padding:7px 9px;
+    display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums;
+    transition:background .25s ease}
+  #prototype-list li.rehearsing{background:var(--chip)}
+  #prototype-list .empty{color:var(--muted);border-style:dashed}
+  #log{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+    padding:12px 16px;margin-top:14px;max-height:190px;overflow:auto}
+  #log ol{margin:0;padding-left:20px;font-size:.92rem}
+  .result{font-weight:700}
+  footer{color:var(--muted);font-size:.88rem;margin-top:22px;max-width:72ch}
+  @media (prefers-reduced-motion: reduce){
+    .spinner{animation:none}
+    .ep,#prototype-list li{transition:none}
+    .ep.replaying{transform:none;outline:3px solid var(--accent)}
+  }
+</style>
+</head>
+<body>
+<div id="loading" role="status" aria-label="Loading the demo">
+  <div class="spinner" aria-hidden="true"></div>
+  <p>Loading the dreaming agent…</p>
+</div>
+
+<main>
+  <span class="honest" id="honest-label">In-browser simulation, toy tasks — no server, no real data, numbers computed live on this page</span>
+  <h1>Dream Consolidation</h1>
+  <p class="lede">An agent learns toy contexts while awake. Then it either
+    <strong>dreams</strong> — replaying episodes, folding them into prototypes,
+    pruning redundant ones, rehearsing what matters — or stays awake-minded and
+    keeps raw episodes only. New contexts arrive, memory fills up, and we
+    re-test the old ones. Wake smarter, or measure honestly that it does not.</p>
+
+  <div class="controls" aria-label="Demo controls">
+    <button id="run-btn" class="primary" type="button">Run full cycle</button>
+    <button id="step-btn" type="button">Step</button>
+    <button id="reset-btn" type="button">Reset</button>
+    <label class="toggle" for="dream-toggle">
+      <input id="dream-toggle" type="checkbox" checked>
+      Dreaming enabled (uncheck = no-dream control)
+    </label>
+    <span class="hint">Keyboard: <kbd>Tab</kbd> to controls, <kbd>Enter</kbd> to press,
+      <kbd>N</kbd> next step, <kbd>R</kbd> reset. Animation honours
+      <em>prefers-reduced-motion</em>; stepping works without any motion.</span>
+  </div>
+
+  <p id="status" aria-live="polite">Status: Ready — agent has not learned anything yet.</p>
+  <p id="phase-detail">Press “Run full cycle”, or step through it one event at a time.</p>
+
+  <section class="counters" aria-label="Counters">
+    <div class="counter"><span class="num" id="memory-size">0</span><span class="lab">stored items (episodes + prototypes)</span></div>
+    <div class="counter"><span class="num" id="episode-count">0</span><span class="lab">raw episodes kept</span></div>
+    <div class="counter"><span class="num" id="prototype-count">0</span><span class="lab">prototypes formed</span></div>
+    <div class="counter"><span class="num" id="accuracy">—</span><span class="lab">accuracy on re-test (greedy)</span></div>
+    <div class="counter"><span class="num" id="replayed-count">0</span><span class="lab">episodes replayed in dream</span></div>
+    <div class="counter"><span class="num" id="pruned-count">0</span><span class="lab">episodes pruned (safely)</span></div>
+    <div class="counter"><span class="num" id="rehearsed-count">0</span><span class="lab">prototypes rehearsed</span></div>
+    <div class="counter"><span class="num" id="protected-count">0</span><span class="lab">episodes protected from pruning</span></div>
+  </section>
+
+  <div class="panels">
+    <section class="panel" aria-labelledby="ctx-h">
+      <h2 id="ctx-h">Contexts — what the agent would do now</h2>
+      <div id="context-grid"></div>
+      <p class="legend">Verdict in words: “correct”, “wrong”, or “unknown yet” —
+        never colour alone. Set A is learned first; set B arrives after the dream.</p>
+    </section>
+    <section class="panel" aria-labelledby="mem-h">
+      <h2 id="mem-h">Episodic memory (one tile per episode)</h2>
+      <div id="episode-strip" aria-label="Episode tiles"></div>
+      <p class="legend">Filled tile = best action was taken. Amber ring = protected
+        (high salience, never pruned). During the dream, tiles flash as they replay,
+        then redundant ones are removed as they are pruned. Capacity is 60 episodes;
+        overflow evicts the oldest unprotected episode.</p>
+      <h2 style="margin-top:16px">Prototypes (consolidated memory)</h2>
+      <ul id="prototype-list"><li class="empty">No prototypes yet — the agent has not dreamed.</li></ul>
+    </section>
+  </div>
+
+  <section id="log" aria-labelledby="log-h">
+    <h2 id="log-h">What happened</h2>
+    <ol id="log-list"></ol>
+  </section>
+
+  <footer>
+    <p><strong>Honest limits.</strong> This is an in-browser simulation on toy
+      tasks: six invented contexts, three actions each, seeded pseudo-random
+      rewards. It mirrors the Python core's rules (replay by priority, fold into
+      prototypes, prune at most half, never prune high-salience or sole-evidence
+      episodes, rehearse without inventing evidence) but it is not the benchmark.
+      Real numbers come from <code>bench/benchmark.py</code> in the repository —
+      including any run where dreaming loses.</p>
+  </footer>
+  <noscript><p><strong>This demo needs JavaScript</strong> — the simulation runs
+    entirely in your browser. The repository README describes the idea in text.</p></noscript>
+</main>
+
+<script>
+"use strict";
+/* Deterministic seeded RNG so dream vs no-dream face the identical stream. */
+function mulberry32(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;
+  var t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;
+  return((t^t>>>14)>>>0)/4294967296;};}
+
+var ACTIONS=["left","middle","right"];
+var CONTEXTS=[
+  {id:"dawn-market",set:"A",best:"middle"},
+  {id:"rainy-dock",set:"A",best:"left"},
+  {id:"quiet-library",set:"A",best:"right"},
+  {id:"busy-crossing",set:"A",best:"middle"},
+  {id:"night-observatory",set:"B",best:"right"},
+  {id:"windy-ridge",set:"B",best:"left"}
+];
+var CAPACITY=60, EPSILON=0.25, ROUNDS_A=12, ROUNDS_B=12, MAX_PRUNE_FRACTION=0.5, REHEARSALS=24;
+
+var $=function(id){return document.getElementById(id);};
+var reducedMotion=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+var state, steps, stepIndex, timer=null;
+
+function freshState(dreaming){
+  return {dreaming:dreaming, rng:mulberry32(20261212), tick:0,
+    episodes:[], prototypes:{}, folded:{}, nextId:1,
+    replayed:0, pruned:0, rehearsed:0, protectedCount:0,
+    accuracy:null, phase1Accuracy:null, evicted:0};
+}
+function protoKey(c,a){return c+"|"+a;}
+function valueOf(c,a){
+  var p=state.prototypes[protoKey(c,a)];
+  if(p) return p.value;
+  var sum=0,n=0;
+  state.episodes.forEach(function(e){if(e.context===c&&e.action===a){sum+=e.reward;n++;}});
+  return n?sum/n:null;
+}
+function bestAction(c){
+  var best=null,bestV=-Infinity;
+  ACTIONS.forEach(function(a){var v=valueOf(c,a);
+    if(v!==null&&v>bestV){bestV=v;best=a;}});
+  return best;
+}
+function accuracyOn(set){
+  var ctxs=CONTEXTS.filter(function(c){return c.set===set;});
+  var ok=ctxs.filter(function(c){return bestAction(c.id)===c.best;}).length;
+  return {ok:ok,total:ctxs.length,pct:Math.round(100*ok/ctxs.length)};
+}
+function addEpisode(ep){
+  state.episodes.push(ep);
+  while(state.episodes.length>CAPACITY){
+    var idx=state.episodes.findIndex(function(e){return e.salience<0.9;});
+    if(idx<0) idx=0;
+    state.episodes.splice(idx,1); state.evicted++;
+  }
+}
+function learnStep(ctx){
+  return {kind:"learn",run:function(){
+    state.tick++;
+    var known=bestAction(ctx.id), action;
+    if(known===null||state.rng()<EPSILON)
+      action=ACTIONS[Math.floor(state.rng()*ACTIONS.length)];
+    else action=known;
+    var isBest=action===ctx.best;
+    var reward=isBest?(state.rng()<0.9?1.0:0.6):(state.rng()<0.2?0.1:0.0);
+    /* Rare high-salience surprise: protected forever, like the core. */
+    var salience=(isBest&&reward===1.0&&state.rng()<0.08)?0.95:0.3+state.rng()*0.4;
+    addEpisode({id:state.nextId++,context:ctx.id,action:action,reward:reward,
+      tick:state.tick,salience:salience,best:isBest});
+    return "Awake: in "+ctx.id+" the agent went "+action+
+      " and got reward "+reward.toFixed(1)+(salience>=0.9?" (high salience — protected)":"")+".";
+  }};
+}
+function priority(e){
+  var p=state.prototypes[protoKey(e.context,e.action)];
+  var surprise=Math.min(2.0,Math.abs(e.reward-(p?p.value:0)));
+  return e.salience+surprise;
+}
+function buildSteps(){
+  var list=[];
+  list.push({kind:"phase",run:function(){
+    return {status:"Status: Awake — learning set A (4 contexts).",
+      detail:"Epsilon-greedy exploration; every outcome is stored as a raw episode.",
+      log:"Phase 1: awake learning on set A."};}});
+  for(var r=0;r<ROUNDS_A;r++) CONTEXTS.filter(function(c){return c.set==="A";})
+    .forEach(function(c){list.push(learnStep(c));});
+  list.push({kind:"phase",run:function(){
+    var a=accuracyOn("A"); state.phase1Accuracy=a;
+    return {status:"Status: Awake — set A learned ("+a.ok+"/"+a.total+" correct).",
+      detail:"Greedy check before sleep: "+a.pct+"% on set A, "+
+        state.episodes.length+" raw episodes stored, no prototypes yet.",
+      log:"Pre-sleep check: set A accuracy "+a.pct+"% ("+a.ok+"/"+a.total+")."};}});
+
+  if(state.dreaming){
+    list.push({kind:"phase",run:function(){
+      return {status:"Status: Dreaming — replaying the day.",
+        detail:"Episodes replay in priority order (salience + surprise). Watch the tiles flash.",
+        log:"Dream begins: replay, consolidate, prune, rehearse."};}});
+    /* Replay + consolidate are computed when the step runs, but the flash
+       order must be visible, so expand into one step per episode batch. */
+    list.push({kind:"dream-replay",run:function(){
+      var ordered=state.episodes.slice().sort(function(x,y){return priority(y)-priority(x);});
+      state.replayed=ordered.length;
+      state._replayOrder=ordered.map(function(e){return e.id;});
+      return {flash:state._replayOrder,
+        log:"Replayed "+state.replayed+" episodes, highest priority first."};}});
+    list.push({kind:"dream-consolidate",run:function(){
+      var touched={};
+      state.episodes.forEach(function(e){
+        if(state.folded[e.id]) return;
+        var k=protoKey(e.context,e.action), p=state.prototypes[k];
+        if(!p){p=state.prototypes[k]={context:e.context,action:e.action,
+          value:e.reward,count:1,lastTick:state.tick,strength:1.0};}
+        else{p.value=(p.value*p.count+e.reward)/(p.count+1);p.count++;}
+        state.folded[e.id]=true; touched[k]=true;
+      });
+      var n=Object.keys(touched).length;
+      return {status:"Status: Dreaming — prototypes formed.",
+        detail:n+" prototypes now summarise the day; raw episodes are partly redundant.",
+        log:"Consolidated into "+n+" prototypes (running mean per context + action)."};}});
+    list.push({kind:"dream-prune",run:function(){
+      var startCount=state.episodes.length;
+      var counts={};
+      state.episodes.forEach(function(e){var k=protoKey(e.context,e.action);
+        counts[k]=(counts[k]||0)+1;});
+      var candidates=state.episodes.filter(function(e){
+        return state.folded[e.id]&&e.salience<0.9&&counts[protoKey(e.context,e.action)]>1;})
+        .sort(function(x,y){return priority(x)-priority(y);});
+      var budget=Math.floor(MAX_PRUNE_FRACTION*startCount);
+      var doomed=candidates.slice(0,budget);
+      var doomedIds={}; doomed.forEach(function(e){doomedIds[e.id]=true;});
+      state.protectedCount=state.episodes.filter(function(e){
+        return !doomedIds[e.id]&&(e.salience>=0.9||counts[protoKey(e.context,e.action)]===1);}).length;
+      state._pruneIds=doomed.map(function(e){return e.id;});
+      state.episodes=state.episodes.filter(function(e){return !doomedIds[e.id];});
+      state.pruned=doomed.length;
+      return {pruneFlash:state._pruneIds,
+        status:"Status: Dreaming — pruning redundant episodes.",
+        detail:"Pruned "+state.pruned+" of "+startCount+" (cap: half). "+
+          state.protectedCount+" kept as protected: high salience or sole evidence. Never pruned.",
+        log:"Pruned "+state.pruned+" redundant episodes; "+state.protectedCount+" protected and kept."};}});
+    list.push({kind:"dream-rehearse",run:function(){
+      var keys=Object.keys(state.prototypes), done=[];
+      if(keys.length){
+        for(var i=0;i<REHEARSALS;i++){
+          var total=0; keys.forEach(function(k){total+=state.prototypes[k].strength*state.prototypes[k].count;});
+          var pick=state.rng()*total, chosen=keys[keys.length-1];
+          for(var j=0;j<keys.length;j++){pick-=state.prototypes[keys[j]].strength*state.prototypes[keys[j]].count;
+            if(pick<=0){chosen=keys[j];break;}}
+          var p=state.prototypes[chosen];
+          p.lastTick=state.tick; p.strength=Math.min(1.5,p.strength+0.1);
+          done.push(chosen);
+        }
+      }
+      state.rehearsed=done.length;
+      return {rehearseFlash:done,
+        status:"Status: Dreaming — rehearsing futures.",
+        detail:"Rehearsed "+state.rehearsed+" prototypes. Rehearsal refreshes strength only — "+
+          "it never changes a prototype's value or count, so no evidence is fabricated.",
+        log:"Rehearsed "+state.rehearsed+" prototypes (strength refreshed, values untouched)."};}});
+  } else {
+    list.push({kind:"phase",run:function(){
+      return {status:"Status: No dream — control condition.",
+        detail:"The agent keeps every raw episode. No prototypes, no pruning, no rehearsal. "+
+          "Same task stream, same capacity — only the dream is missing.",
+        log:"No-dream control: memory left exactly as the day left it."};}});
+  }
+
+  list.push({kind:"phase",run:function(){
+    return {status:"Status: Awake again — new contexts arrive (set B).",
+      detail:"Distribution shift: two new contexts, same 60-episode capacity. "+
+        "Overflow evicts the oldest unprotected episodes — this is where forgetting bites.",
+      log:"Phase 2: awake learning on set B; capacity pressure begins."};}});
+  for(var r2=0;r2<ROUNDS_B;r2++) CONTEXTS.filter(function(c){return c.set==="B";})
+    .forEach(function(c){list.push(learnStep(c));});
+  /* Extra B rounds so capacity pressure is real in both conditions:
+     72 set-B episodes against a 60-episode capacity flushes every raw
+     set-A episode in the no-dream control, while prototypes survive. */
+  for(var r3=0;r3<ROUNDS_B*2;r3++) CONTEXTS.filter(function(c){return c.set==="B";})
+    .forEach(function(c){list.push(learnStep(c));});
+
+  list.push({kind:"retest",run:function(){
+    var a=accuracyOn("A"), b=accuracyOn("B");
+    state.accuracy={a:a,b:b};
+    var stored=state.episodes.length+Object.keys(state.prototypes).length;
+    var verdict=state.dreaming
+      ? "Dreaming kept set A in prototypes, so eviction of raw episodes did not erase it."
+      : "Without dreaming, set A lived only in raw episodes — the oldest were evicted to make room for set B.";
+    return {status:"Status: Wake re-test complete — set A "+a.ok+"/"+a.total+
+        " correct, set B "+b.ok+"/"+b.total+" correct.",
+      detail:verdict+" Stored items: "+stored+" ("+state.episodes.length+" episodes + "+
+        Object.keys(state.prototypes).length+" prototypes); "+state.evicted+
+        " episodes evicted by capacity. Toggle dreaming and run again — identical stream, honest comparison.",
+      log:"Re-test: retention on A "+a.pct+"%, new learning on B "+b.pct+
+        "%, stored items "+stored+", evicted "+state.evicted+"."};}});
+  return list;
+}
+
+function logLine(text){
+  var li=document.createElement("li"); li.textContent=text;
+  $("log-list").appendChild(li);
+  $("log").scrollTop=$("log").scrollHeight;
+}
+function render(flash){
+  $("memory-size").textContent=state.episodes.length+Object.keys(state.prototypes).length;
+  $("episode-count").textContent=state.episodes.length;
+  $("prototype-count").textContent=Object.keys(state.prototypes).length;
+  $("replayed-count").textContent=state.replayed;
+  $("pruned-count").textContent=state.pruned;
+  $("rehearsed-count").textContent=state.rehearsed;
+  $("protected-count").textContent=state.protectedCount;
+  $("accuracy").textContent=state.accuracy
+    ? state.accuracy.a.pct+"% A · "+state.accuracy.b.pct+"% B"
+    : (state.phase1Accuracy?state.phase1Accuracy.pct+"% A (pre-sleep)":"—");
+
+  var grid=$("context-grid"); grid.innerHTML="";
+  CONTEXTS.forEach(function(c){
+    var pick=bestAction(c.id);
+    var verdict=pick===null?"unknown yet":(pick===c.best?"correct":"wrong");
+    var div=document.createElement("div");
+    div.className="ctx "+(pick===null?"unknown":verdict);
+    div.innerHTML="<span class='name'></span><span class='verdict'></span>";
+    div.querySelector(".name").textContent=c.id+" (set "+c.set+")";
+    div.querySelector(".verdict").textContent=pick===null
+      ? "would guess — unknown yet"
+      : "would go "+pick+" — "+verdict;
+    grid.appendChild(div);
+  });
+
+  var strip=$("episode-strip"); strip.innerHTML="";
+  state.episodes.forEach(function(e){
+    var t=document.createElement("span");
+    t.className="ep"+(e.best?" best":"")+(e.salience>=0.9?" protected":"");
+    t.dataset.id=e.id;
+    t.title=e.context+" → "+e.action+", reward "+e.reward.toFixed(1)+
+      (e.salience>=0.9?", protected":"");
+    strip.appendChild(t);
+  });
+  if(!state.episodes.length)
+    strip.innerHTML="<span class='legend'>No episodes stored.</span>";
+
+  var list=$("prototype-list"); list.innerHTML="";
+  var keys=Object.keys(state.prototypes).sort();
+  if(!keys.length){
+    list.innerHTML="<li class='empty'>No prototypes yet — the agent has not dreamed.</li>";
+  } else keys.forEach(function(k){
+    var p=state.prototypes[k], li=document.createElement("li");
+    li.dataset.key=k;
+    li.innerHTML="<span></span><span></span>";
+    li.children[0].textContent=p.context+" → "+p.action;
+    li.children[1].textContent="value "+p.value.toFixed(2)+" · n="+p.count+
+      " · strength "+p.strength.toFixed(1);
+    list.appendChild(li);
+  });
+
+  if(flash&&!reducedMotion){
+    if(flash.flash) flashTiles(flash.flash,"replaying");
+    if(flash.rehearseFlash) flashProtos(flash.rehearseFlash);
+  }
+}
+function flashTiles(ids,cls){
+  ids.slice(0,60).forEach(function(id,i){
+    setTimeout(function(){
+      var el=document.querySelector(".ep[data-id='"+id+"']");
+      if(el){el.classList.add(cls);
+        setTimeout(function(){el.classList.remove(cls);},420);}
+    },i*45);
+  });
+}
+function flashProtos(keys){
+  keys.forEach(function(k,i){
+    setTimeout(function(){
+      var el=document.querySelector("#prototype-list li[data-key='"+k+"']");
+      if(el){el.classList.add("rehearsing");
+        setTimeout(function(){el.classList.remove("rehearsing");},420);}
+    },i*70);
+  });
+}
+function applyStep(){
+  if(stepIndex>=steps.length) return false;
+  var out=steps[stepIndex++].run();
+  if(typeof out==="string"){ /* quiet learn step: render only */ }
+  else{
+    if(out.status) $("status").textContent=out.status;
+    if(out.detail) $("phase-detail").textContent=out.detail;
+    if(out.log) logLine(out.log);
+  }
+  render(typeof out==="object"?out:null);
+  $("step-btn").disabled=stepIndex>=steps.length;
+  $("run-btn").disabled=stepIndex>=steps.length;
+  if(stepIndex>=steps.length) stopTimer();
+  return stepIndex<steps.length;
+}
+function stopTimer(){ if(timer){clearInterval(timer);timer=null;
+  $("run-btn").textContent="Run full cycle";} }
+function reset(){
+  stopTimer();
+  state=freshState($("dream-toggle").checked);
+  steps=buildSteps(); stepIndex=0;
+  $("log-list").innerHTML="";
+  $("status").textContent="Status: Ready — "+(state.dreaming
+    ? "dreaming enabled." : "no-dream control selected.");
+  $("phase-detail").textContent="Press “Run full cycle”, or step through it one event at a time. "+
+    "Both conditions face the identical seeded task stream.";
+  $("step-btn").disabled=false; $("run-btn").disabled=false;
+  logLine("Reset. Condition: "+(state.dreaming?"dream":"no-dream")+
+    ". Capacity "+CAPACITY+" episodes, epsilon "+EPSILON+".");
+  render(null);
+}
+$("step-btn").addEventListener("click",function(){stopTimer();applyStep();});
+$("reset-btn").addEventListener("click",reset);
+$("dream-toggle").addEventListener("change",reset);
+$("run-btn").addEventListener("click",function(){
+  if(timer){stopTimer();return;}
+  if(stepIndex>=steps.length) reset();
+  $("run-btn").textContent="Pause";
+  var delay=reducedMotion?30:90;
+  timer=setInterval(function(){ if(!applyStep()) stopTimer(); },delay);
+});
+document.addEventListener("keydown",function(ev){
+  if(ev.target&&/INPUT|TEXTAREA|SELECT/.test(ev.target.tagName)) return;
+  if(ev.key==="n"||ev.key==="N"){stopTimer();applyStep();}
+  if(ev.key==="r"||ev.key==="R"){reset();}
+});
+reset();
+window.requestAnimationFrame(function(){
+  $("loading").hidden=true;
+});
+</script>
+</body>
+</html>
