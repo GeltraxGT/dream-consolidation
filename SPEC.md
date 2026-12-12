@@ -245,8 +245,11 @@ decayed for time before it last existed as evidence:
 elapsed = max(0, tick - max(previous_dream_tick, prototype.last_tick))
 ```
 
-On the first dream cycle there is no previous tick, so no decay is
-applied; the cycle establishes the baseline. Decay MUST NOT change
+On the first dream cycle there is no previous tick, so `elapsed`
+is `max(0, tick - prototype.last_tick)`. Prototypes consolidated or
+rehearsed this cycle are exempt from decay in that cycle (their
+`last_tick` is the dream tick), so a freshly consolidated prototype's
+value is exactly its running mean. Decay MUST NOT change
 `count`, `strength`, or `last_tick` (changing `last_tick` would
 rewrite the prototype's history to look recently used). Rehearsed
 prototypes are exempt from decay in the cycle that rehearsed them.
